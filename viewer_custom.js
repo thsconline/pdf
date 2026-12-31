@@ -1274,7 +1274,7 @@ open: function() {
               return this._thscLoader.fragmentPromise;
 
             case 50:
-              setPDFProgress(80);
+              setPDFProgress(30);
 
               if (!Array.isArray(this._thscLoader.fragmentBuffers)) {
                 setPDFProgress(0);
@@ -1322,7 +1322,7 @@ open: function() {
                   0
                 );
 
-              var compressedData = new Uint8Array(totalLength);
+              var pdfData = new Uint8Array(totalLength);
               var offset = 0;
 
               for (
@@ -1335,51 +1335,24 @@ open: function() {
                     this._thscLoader.fragmentBuffers[j]
                   );
 
-                compressedData.set(fragment, offset);
-                offset = offset + fragment.length;
+                pdfData.set(fragment, offset);
+                offset += fragment.length;
 
                 var combineProgress =
-                  80 +
+                  30 +
                   (
                     (j + 1) /
                     this._thscLoader.fragmentCount
-                  ) * 10;
+                  ) * 60;
 
                 setPDFProgress(combineProgress);
               }
 
               console.log(
-                "Combined gzip size:",
-                compressedData.length
+                "Combined PDF size:",
+                pdfData.length
               );
-
-              if (typeof DecompressionStream === "undefined") {
-                var fallbackUrl = new URL(window.location.href);
-                fallbackUrl.searchParams.set("gs", "1");
-                window.location.replace(fallbackUrl.toString());
-                return;
-              }
-
-              setPDFProgress(90);
-
-              var decompressionStream =
-                new DecompressionStream("gzip");
-
-              var decompressedStream =
-                new Blob([compressedData])
-                  .stream()
-                  .pipeThrough(decompressionStream);
-
-              _context7.next = 60;
-              return new Response(
-                decompressedStream
-              ).arrayBuffer();
-
-            case 60:
-              var pdfBuffer = _context7.sent;
-
-              setPDFProgress(97);
-
+		      setPDFProgress(90);
               this._thscLoader.fileName =
                 this._thscLoader.metadata.originalFileName ||
                 (
@@ -1394,12 +1367,12 @@ open: function() {
 
               console.log(
                 "PDF size:",
-                pdfBuffer.byteLength,
+                pdfData.byteLength,
                 "bytes"
               );
 
               this._thscLoader.dataParams = {
-                data: new Uint8Array(pdfBuffer)
+                data: pdfData
               };
 
               completePDFProgress();
