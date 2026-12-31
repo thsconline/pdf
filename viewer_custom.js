@@ -1003,6 +1003,10 @@ open: function() {
                 fragmentCount: 0,
                 fragmentBuffers: [],
                 fragmentPromise: Promise.resolve(),
+				fragmentIndex: 0,
+				reader: null,
+				contentLength: 0,
+				offset: 0,
                 metadata: null,
                 dataParams: null,
                 fileName: null
@@ -1196,7 +1200,7 @@ open: function() {
 				setPDFProgress(5);
 
 				var pdfUrl =
-					"https://www.thsconline.net/api/v1/getPDF/" +
+					"https://www.thsconline.net/s/d/" +
 					encodeURIComponent(this._thscLoader.viewno) +
 					"/" +
 					encodeURIComponent(this._thscLoader.titlex);
@@ -1214,68 +1218,77 @@ open: function() {
 						throw new Error("PDF HTTP " + pdfResponse.status);
 					}
 
-					var contentLength = Number(
+					this._thscLoader.contentLength = Number(
 						pdfResponse.headers.get("Content-Length")
-					);
+					) || 0;
 
-					var pdfBytes;
-					var reader;
-					var chunks = [];
-					var received = 0;
-					var offset = 0;
-					var i = 0;
+					this._thscLoader.fragmentBuffers = [];
+					this._thscLoader.fragmentCount = 0;
+					this._thscLoader.fragmentIndex = 0;
+					this._thscLoader.offset = 0;
 
-					if (
-						pdfResponse.body &&
-						typeof pdfResponse.body.getReader === "function"
-					) {
-						reader = pdfResponse.body.getReader();
-						_context7.next = 42;
-						break;
-					}
+					var loader = this._thscLoader;
 
-					_context7.next = 55;
-					return pdfResponse.arrayBuffer();
+					loader.fragmentPromise = (async function() {
 
-				case 42:
-					_context7.next = 45;
-					return reader.read();
+						if (
+							pdfResponse.body &&
+							typeof pdfResponse.body.getReader === "function"
+						) {
+							loader.reader = pdfResponse.body.getReader();
 
-				case 45:
-					var readResult = _context7.sent;
+							while (true) {
+								var result = await loader.reader.read();
 
-					if (readResult.done) {
-						_context7.next = 50;
-						break;
-					}
+								if (result.done) {
+									break;
+								}
 
-					chunks.push(readResult.value);
-					received += readResult.value.length;
+								loader.fragmentBuffers.push(result.value);
 
-					if (contentLength > 0) {
-						setPDFProgress(
-							5 + Math.min(received / contentLength, 1) * 85
-						);
-					}
+								loader.fragmentCount += result.value.length;
 
-					_context7.next = 42;
-					break;
+								if (loader.contentLength > 0) {
+									setPDFProgress(
+										5 + Math.min(
+											loader.fragmentCount /
+											loader.contentLength,
+											1
+										) * 85
+									);
+								}
+							}
 
-				case 50:
-					pdfBytes = new Uint8Array(received);
+							var bytes = new Uint8Array(loader.fragmentCount);
 
-					for (i = 0; i < chunks.length; i++) {
-						pdfBytes.set(chunks[i], offset);
-						offset += chunks[i].length;
-					}
+							for (
+								loader.fragmentIndex = 0;
+								loader.fragmentIndex < loader.fragmentBuffers.length;
+								loader.fragmentIndex++
+							) {
+								bytes.set(
+									loader.fragmentBuffers[loader.fragmentIndex],
+									loader.offset
+								);
 
-					_context7.next = 60;
-					break;
+								loader.offset +=
+									loader.fragmentBuffers[
+										loader.fragmentIndex
+									].length;
+							}
 
-				case 55:
-					pdfBytes = new Uint8Array(_context7.sent);
+							return bytes;
 
-				case 60:
+						} else {
+							return new Uint8Array(
+								await pdfResponse.arrayBuffer()
+							);
+						}
+
+					})();
+
+					var pdfBytes = await loader.fragmentPromise;
+
 					if (!pdfBytes || pdfBytes.byteLength === 0) {
 						throw new Error("Downloaded PDF is empty.");
 					}
@@ -1301,6 +1314,7 @@ open: function() {
 
 					_context7.next = 80;
 					break;
+
 
 
 			case 80:
