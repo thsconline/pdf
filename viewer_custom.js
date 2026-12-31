@@ -1084,7 +1084,7 @@ open: function() {
               this._thscLoader.legacyHash = SHA256(this._thscLoader.viewno);
 
               this._thscLoader.metadataUrl =
-                "https://www.thsconline.net/api/v1/getmetadata/" +
+                "https://www.thsconline.net/api/v1/getMetadata/" +
                 encodeURIComponent(this._thscLoader.viewno) +
                 "/" +
                 encodeURIComponent(this._thscLoader.titlex);
@@ -1177,213 +1177,125 @@ open: function() {
             case 30:
               _context7.next = 32;
               return fragmentResponse.json();
+          
+			case 32:
+				this._thscLoader.metadata = _context7.sent;
 
-            case 32:
-              this._thscLoader.metadata = _context7.sent;
+				if (this._thscLoader.metadata.error) {
+					startLegacyProgress();
+					_context7.next = 10;
+					break;
+				}
 
-              if (this._thscLoader.metadata.error) {
-                startLegacyProgress();
-                _context7.next = 10;
-                break;
-              }
+				this._thscLoader.fileName =
+					this._thscLoader.metadata.originalFileName ||
+					(this._thscLoader.titlex + ".pdf");
 
-              this._thscLoader.fragmentCount = Number(
-                this._thscLoader.metadata.fragmentCount
-              );
+				document.title = this._thscLoader.fileName;
 
-              if (
-                !Number.isInteger(this._thscLoader.fragmentCount) ||
-                this._thscLoader.fragmentCount < 1
-              ) {
-                startLegacyProgress();
-                _context7.next = 10;
-                break;
-              }
+				setPDFProgress(5);
 
-              var gzipFileName =
-                this._thscLoader.metadata.originalFileName ||
-                this._thscLoader.titlex;
+				var pdfUrl =
+					"https://www.thsconline.net/api/v1/getPDF/" +
+					encodeURIComponent(this._thscLoader.viewno) +
+					"/" +
+					encodeURIComponent(this._thscLoader.titlex);
 
-              document.title = gzipFileName;
+				_context7.next = 40;
+				return fetch(pdfUrl, {
+					method: "GET",
+					cache: "no-cache"
+				});
 
-              setPDFProgress(5);
+			case 40:
+				var pdfResponse = _context7.sent;
 
-              this._thscLoader.fragmentBuffers = [];
-              this._thscLoader.completedFragments = 0;
+				if (!pdfResponse.ok) {
+					throw new Error("PDF HTTP " + pdfResponse.status);
+				}
 
-              var fragmentPromises = [];
+				var contentLength = Number(
+					pdfResponse.headers.get("Content-Length")
+				);
 
-              for (var i = 0; i < this._thscLoader.fragmentCount; i++) {
-                fragmentPromises.push(
-                  (function(index) {
-                    var currentLoader = _this2._thscLoader;
+				var pdfBytes;
 
-                    var fragmentUrl =
-                      "https://www.thsconline.net/api/v1/getfragment/" +
-                      encodeURIComponent(currentLoader.viewno) +
-                      "/" +
-                      encodeURIComponent(currentLoader.titlex) +
-                      "/" +
-                      index;
+				if (pdfResponse.body && contentLength > 0) {
 
-                    return fetch(fragmentUrl, {
-                      method: "GET",
-                      cache: "no-cache"
-                    }).then(function(fragmentResponse) {
-                      if (!fragmentResponse.ok) {
-                        throw new Error(
-                          "Unable to load fragment " +
-                          index +
-                          ": HTTP " +
-                          fragmentResponse.status
-                        );
-                      }
+					var reader = pdfResponse.body.getReader();
+					var chunks = [];
+					var received = 0;
 
-                      return fragmentResponse.arrayBuffer();
-                    }).then(function(buffer) {
-                      currentLoader.fragmentBuffers[index] = buffer;
-                      currentLoader.completedFragments =
-                        currentLoader.completedFragments + 1;
+					while (true) {
+						_context7.next = 45;
+						return reader.read();
 
-                      var progress =
-                        5 +
-                        (
-                          currentLoader.completedFragments /
-                          currentLoader.fragmentCount
-                        ) * 75;
+					case 45:
+						var readResult = _context7.sent;
 
-                      setPDFProgress(progress);
+						if (readResult.done) {
+							_context7.next = 50;
+							break;
+						}
 
-                      console.log(
-                        "Fragment " +
-                        index +
-                        " loaded (" +
-                        currentLoader.completedFragments +
-                        " / " +
-                        currentLoader.fragmentCount +
-                        ")"
-                      );
-                    });
-                  })(i)
-                );
-              }
+						chunks.push(readResult.value);
+						received += readResult.value.length;
 
-              this._thscLoader.fragmentPromise = Promise.all(fragmentPromises);
+						setPDFProgress(
+							5 + (received / contentLength) * 85
+						);
 
-              _context7.next = 50;
-              return this._thscLoader.fragmentPromise;
+						_context7.next = 40;
+						continue;
 
-            case 50:
-              setPDFProgress(30);
+					case 50:
+						pdfBytes = new Uint8Array(received);
 
-              if (!Array.isArray(this._thscLoader.fragmentBuffers)) {
-                setPDFProgress(0);
-                throw new Error("fragmentBuffers is not an array.");
-              }
+						var offset = 0;
 
-              if (
-                this._thscLoader.fragmentBuffers.length !==
-                this._thscLoader.fragmentCount
-              ) {
-                setPDFProgress(0);
-                throw new Error(
-                  "Expected " +
-                  this._thscLoader.fragmentCount +
-                  " fragments but received " +
-                  this._thscLoader.fragmentBuffers.length +
-                  "."
-                );
-              }
+						for (var i = 0; i < chunks.length; i++) {
+							pdfBytes.set(chunks[i], offset);
+							offset += chunks[i].length;
+						}
 
-              for (
-                var checkIndex = 0;
-                checkIndex < this._thscLoader.fragmentCount;
-                checkIndex++
-              ) {
-                if (!this._thscLoader.fragmentBuffers[checkIndex]) {
-                  setPDFProgress(0);
-                  throw new Error(
-                    "Missing fragment " +
-                    checkIndex +
-                    "."
-                  );
-                }
-              }
+				} else {
 
-              var totalLength =
-                this._thscLoader.fragmentBuffers.reduce(
-                  function(total, buffer) {
-                    if (!buffer) {
-                      throw new Error("Missing fragment buffer.");
-                    }
+					_context7.next = 55;
+					return pdfResponse.arrayBuffer();
 
-                    return total + buffer.byteLength;
-                  },
-                  0
-                );
+				}
 
-              var pdfData = new Uint8Array(totalLength);
-              var offset = 0;
+				if (!pdfBytes) {
+					pdfBytes = new Uint8Array(_context7.sent);
+				}
 
-              for (
-                var j = 0;
-                j < this._thscLoader.fragmentCount;
-                j++
-              ) {
-                var fragment =
-                  new Uint8Array(
-                    this._thscLoader.fragmentBuffers[j]
-                  );
+				console.log(
+					"Loaded:",
+					this._thscLoader.fileName
+				);
 
-                pdfData.set(fragment, offset);
-                offset += fragment.length;
+				console.log(
+					"PDF size:",
+					pdfBytes.byteLength,
+					"bytes"
+				);
 
-                var combineProgress =
-                  30 +
-                  (
-                    (j + 1) /
-                    this._thscLoader.fragmentCount
-                  ) * 60;
+				setPDFProgress(95);
 
-                setPDFProgress(combineProgress);
-              }
+				this._thscLoader.dataParams = {
+					data: pdfBytes
+				};
 
-              console.log(
-                "Combined PDF size:",
-                pdfData.length
-              );
-		      setPDFProgress(90);
-              this._thscLoader.fileName =
-                this._thscLoader.metadata.originalFileName ||
-                (
-                  this._thscLoader.titlex +
-                  ".pdf"
-                );
+				completePDFProgress();
 
-              console.log(
-                "Loaded:",
-                this._thscLoader.fileName
-              );
+				_context7.next = 80;
+				break;
 
-              console.log(
-                "PDF size:",
-                pdfData.byteLength,
-                "bytes"
-              );
+			case 80:
+				if (!this._thscLoader.fileName) {
+					this._thscLoader.fileName = "document.pdf";
+				}
 
-              this._thscLoader.dataParams = {
-                data: pdfData
-              };
-
-              completePDFProgress();
-
-              _context7.next = 80;
-              break;
-
-            case 80:
-              if (!this._thscLoader.fileName) {
-                this._thscLoader.fileName = "document.pdf";
-              }
 
               var fileName = this._thscLoader.fileName;
 
